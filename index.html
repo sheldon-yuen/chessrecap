@@ -8,8 +8,105 @@
 body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #1e1f22; color: #eee; }
 h1 { text-align: center; margin-top: 0; }
 main { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
-#board { position: relative; width: min(92vw, 480px); aspect-ratio: 1; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); container-type: inline-size; user-select: none; }
-.square { display: flex; align-items: center; justify-content: center; font-size: 9cqw; line-height: 1; cursor: pointer; }
+
+.board-outer { display: flex; flex-direction: column; gap: 6px; }
+.board-row { display: flex; gap: 8px; align-items: stretch; }
+
+#bar {
+  position: relative;
+  width: 24px;
+  min-height: 100%;
+  background: #262522;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid #3c3e44;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+}
+#fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50%;
+  background: #f5f4ef;
+  transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#bar.flipped #fill {
+  top: 0;
+  bottom: auto;
+}
+#bar-midline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  background: rgba(120, 125, 134, 0.65);
+  transform: translateY(-50%);
+  z-index: 2;
+  pointer-events: none;
+}
+#bar-score {
+  position: relative;
+  z-index: 3;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  padding: 3px 1px;
+  color: #18191c;
+  text-shadow: 0 0 2px rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+.board-grid-wrap {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  grid-template-rows: 1fr 20px;
+  gap: 2px;
+  align-items: center;
+}
+.rank-labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  height: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: #aeb4be;
+  text-align: center;
+  user-select: none;
+}
+.file-labels {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-around;
+  font-size: 12px;
+  font-weight: 600;
+  color: #aeb4be;
+  user-select: none;
+}
+
+#board {
+  position: relative;
+  width: min(82vw, 480px);
+  aspect-ratio: 1;
+  display: grid;
+  grid-template: repeat(8, 1fr) / repeat(8, 1fr);
+  container-type: inline-size;
+  user-select: none;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.square {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9cqw;
+  line-height: 1;
+  cursor: pointer;
+}
 .light { background: #e8e2d0; }
 .dark { background: #5f8a8b; }
 .last { box-shadow: inset 0 0 0 100px rgba(255, 215, 0, 0.4); }
@@ -17,6 +114,45 @@ main { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align
 .target { box-shadow: inset 0 0 0 100px rgba(52, 152, 219, 0.45); }
 .w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .b { color: #111; }
+
+.flying-piece {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9cqw;
+  line-height: 1;
+  pointer-events: none;
+  z-index: 4;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.move-badge {
+  position: absolute;
+  width: 4.4cqw;
+  height: 4.4cqw;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.3cqw;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  border: 2px solid #1e1f22;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: 6;
+  transform: translate(-15%, -15%);
+}
+.badge-best { background: #2ecc71; color: #0f2416; }
+.badge-good { background: #5dade2; color: #0b1f2e; }
+.badge-inaccuracy { background: #f1c40f; color: #261f03; }
+.badge-mistake { background: #e67e22; color: #fff; }
+.badge-blunder { background: #e74c3c; color: #fff; }
+
 .controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
 .practice-controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
 button { padding: 8px 14px; border: 0; border-radius: 6px; background: #3b3d42; color: #eee; cursor: pointer; }
@@ -34,8 +170,12 @@ textarea { width: 100%; box-sizing: border-box; margin-bottom: 8px; border-radiu
 <body>
   <h1>ChessRecap</h1>
   <main>
-    <section>
-      <div id="board"></div>
+    <section class="board-outer">
+      <div class="board-grid-wrap">
+        <div id="rank-labels" class="rank-labels"></div>
+        <div id="board"></div>
+        <div id="file-labels" class="file-labels"></div>
+      </div>
       <div class="controls">
         <button id="start" title="Start">⏮</button>
         <button id="prev" title="Back">◀</button>
@@ -67,6 +207,7 @@ import { analyse, show, startRetry, startSandbox, jumpCritical, evaluateCustomMo
 const $ = (id) => document.getElementById(id);
 // \uFE0E stops phones from showing pieces as emoji
 const PIECES = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const FILES = 'abcdefgh';
 
 let moves = [];
 let startFen = new Chess().fen();
@@ -74,6 +215,8 @@ let ply = 0;
 let flipped = false;
 let interactiveFen = null;
 let selectedSquare = null;
+let pendingAnimMove = null;
+let moveBadgeInfo = null;
 
 export function getBoardElement() {
   return $('board');
@@ -90,6 +233,8 @@ export function getMetaElement() {
 export function setInteractiveFen(fen) {
   interactiveFen = fen;
   selectedSquare = null;
+  pendingAnimMove = null;
+  moveBadgeInfo = null;
   renderBoard();
 }
 
@@ -97,7 +242,75 @@ export function getBaseFen() {
   return ply === 0 ? startFen : moves[ply - 1].after;
 }
 
+export function setMoveBadge(badge) {
+  moveBadgeInfo = badge;
+  drawMoveBadgeOverlay();
+}
+
+function squareToPercent(sq) {
+  const fileIdx = FILES.indexOf(sq[0]);
+  const rankIdx = Number(sq[1]) - 1; // 0 = rank 1, 7 = rank 8
+  const col = flipped ? 7 - fileIdx : fileIdx;
+  const row = flipped ? rankIdx : 7 - rankIdx;
+  return { leftPct: col * 12.5, topPct: row * 12.5 };
+}
+
+function drawMoveBadgeOverlay() {
+  const boardEl = $('board');
+  boardEl.querySelectorAll('.move-badge').forEach((el) => el.remove());
+  if (!moveBadgeInfo || interactiveFen || ply === 0) return;
+  const lastMove = moves[ply - 1];
+  if (!lastMove || !moveBadgeInfo.symbol) return;
+
+  const { leftPct, topPct } = squareToPercent(lastMove.to);
+  const badge = document.createElement('div');
+  badge.className = `move-badge badge-${moveBadgeInfo.tier}`;
+  badge.style.left = `${leftPct + 8.6}%`;
+  badge.style.top = `${topPct + 0.6}%`;
+  badge.textContent = moveBadgeInfo.symbol;
+  badge.title = moveBadgeInfo.title || moveBadgeInfo.label;
+  boardEl.appendChild(badge);
+}
+
+function animatePieceMove(move) {
+  const boardEl = $('board');
+  const startPos = squareToPercent(move.from);
+  const endPos = squareToPercent(move.to);
+
+  const flying = document.createElement('div');
+  flying.className = `flying-piece ${move.color}`;
+  flying.textContent = PIECES[move.piece] + '\uFE0E';
+  flying.style.left = '0%';
+  flying.style.top = '0%';
+  flying.style.transform = `translate(${startPos.leftPct * 8}%, ${startPos.topPct * 8}%)`;
+  boardEl.appendChild(flying);
+
+  // Hide destination piece until slide completes
+  const destSquare = boardEl.querySelector(`[data-square="${move.to}"] span`);
+  if (destSquare) destSquare.style.opacity = '0';
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      flying.style.transform = `translate(${endPos.leftPct * 8}%, ${endPos.topPct * 8}%)`;
+    });
+  });
+
+  setTimeout(() => {
+    if (destSquare) destSquare.style.opacity = '';
+    flying.remove();
+    drawMoveBadgeOverlay();
+  }, 230);
+}
+
+function updateCoordinates() {
+  const ranks = flipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
+  const files = flipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  $('rank-labels').innerHTML = ranks.map((r) => `<span>${r}</span>`).join('');
+  $('file-labels').innerHTML = files.map((f) => `<span>${f}</span>`).join('');
+}
+
 export function renderBoard(customFen = null, highlights = {}) {
+  updateCoordinates();
   const fen = customFen || interactiveFen || getBaseFen();
   const pos = new Chess(fen);
   const grid = pos.board();
@@ -114,6 +327,7 @@ export function renderBoard(customFen = null, highlights = {}) {
       const name = 'abcdefgh'[col] + (8 - row);
       const square = document.createElement('div');
       square.className = 'square ' + ((row + col) % 2 ? 'dark' : 'light');
+      square.dataset.square = name;
       if (last.includes(name)) square.classList.add('last');
       if (selectedSquare === name) square.classList.add('selected');
       if (highlights.targets?.includes(name)) square.classList.add('target');
@@ -132,6 +346,14 @@ export function renderBoard(customFen = null, highlights = {}) {
   }
 
   if (arrowSvg) boardEl.appendChild(arrowSvg);
+
+  if (pendingAnimMove && !interactiveFen) {
+    const moveToAnim = pendingAnimMove;
+    pendingAnimMove = null;
+    animatePieceMove(moveToAnim);
+  } else {
+    drawMoveBadgeOverlay();
+  }
 
   document.querySelectorAll('#moves button').forEach((button, i) => {
     button.classList.toggle('current', !interactiveFen && i === ply - 1);
@@ -176,10 +398,13 @@ function onSquareClick(sq) {
 }
 
 export function go(n) {
+  const prevPly = ply;
   interactiveFen = null;
   selectedSquare = null;
   clearPractice();
-  ply = Math.max(0, Math.min(moves.length, n));
+  const nextPly = Math.max(0, Math.min(moves.length, n));
+  pendingAnimMove = nextPly === prevPly + 1 && nextPly > 0 ? moves[nextPly - 1] : null;
+  ply = nextPly;
   renderBoard();
   show(ply, flipped);
 }
@@ -200,6 +425,8 @@ function loadGame() {
   $('error').textContent = '';
   interactiveFen = null;
   selectedSquare = null;
+  pendingAnimMove = null;
+  moveBadgeInfo = null;
   moves = history;
   startFen = history[0].before;
   const header = game.header();
