@@ -48,6 +48,7 @@ textarea { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
   </main>
   <script type="module">
 import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm';
+import { analyse, show } from './analysis.js';
 
 const $ = (id) => document.getElementById(id);
 // \uFE0E stops phones from showing pieces as emoji
@@ -85,6 +86,7 @@ function draw() {
     button.classList.toggle('current', i === ply - 1);
     if (i === ply - 1) button.scrollIntoView({ block: 'nearest' });
   });
+  show(ply, flipped);
 }
 
 function go(n) {
@@ -121,6 +123,7 @@ function loadGame() {
     $('moves').appendChild(item);
   });
   go(0);
+  analyse(moves);
 }
 
 $('load').onclick = loadGame;
