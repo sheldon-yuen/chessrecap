@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChessRecap</title>
+  <style>
+body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #1e1f22; color: #eee; }
+h1 { text-align: center; }
+main { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; }
+#board { width: min(92vw, 480px); aspect-ratio: 1; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); container-type: inline-size; }
+.square { display: flex; align-items: center; justify-content: center; font-size: 9cqw; line-height: 1; }
+.light { background: #e8e2d0; }
+.dark { background: #5f8a8b; }
+.last { box-shadow: inset 0 0 0 100px rgba(255, 215, 0, 0.4); }
+.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.b { color: #111; }
+.controls { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+button { padding: 8px 14px; border: 0; border-radius: 6px; background: #3b3d42; color: #eee; cursor: pointer; }
+.side { width: min(92vw, 320px); }
+textarea { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+#error { color: #ff8a80; }
+#moves { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; }
+#moves button { width: 100%; text-align: left; }
+#moves button.current { background: #5f8a8b; }
+  </style>
+</head>
+<body>
+  <h1>ChessRecap</h1>
+  <main>
+    <section>
+      <div id="board"></div>
+      <div class="controls">
+        <button id="start" title="Start">⏮</button>
+        <button id="prev" title="Back">◀</button>
+        <button id="next" title="Forward">▶</button>
+        <button id="end" title="End">⏭</button>
+        <button id="flip">Flip board</button>
+      </div>
+    </section>
+    <section class="side">
+      <p id="players">Paste a game to begin.</p>
+      <textarea id="pgn" rows="8" placeholder="Paste your PGN here"></textarea>
+      <button id="load">Load game</button>
+      <p id="error"></p>
+      <ol id="moves"></ol>
+    </section>
+  </main>
+  <script type="module">
+import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm';
+
+const $ = (id) => document.getElementById(id);
+// \uFE0E stops phones from showing pieces as emoji
+const PIECES = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+
+let moves = [];
+let startFen = new Chess().fen();
+let ply = 0; // number of moves shown on the board
+let flipped = false;
+
+function draw() {
+  const fen = ply === 0 ? startFen : moves[ply - 1].after;
+  const grid = new Chess(fen).board(); // row 0 is rank 8
+  const last = ply > 0 ? [moves[ply - 1].from, moves[ply - 1].to] : [];
+  $('board').innerHTML = '';
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const row = flipped ? 7 - r : r;
+      const col = flipped ? 7 - c : c;
+      const name = 'abcdefgh'[col] + (8 - row);
+      const square = document.createElement('div');
+      square.className = 'square ' + ((row + col) % 2 ? 'dark' : 'light');
+      if (last.includes(name)) square.classList.add('last');
+      const piece = grid[row][col];
+      if (piece) {
+        const span = document.createElement('span');
+        span.className = piece.color;
+        span.textContent = PIECES[piece.type] + '\uFE0E';
+        square.appendChild(span);
+      }
+      $('board').appendChild(square);
+    }
+  }
+  document.querySelectorAll('#moves button').forEach((button, i) => {
+    button.classList.toggle('current', i === ply - 1);
+    if (i === ply - 1) button.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function go(n) {
+  ply = Math.max(0, Math.min(moves.length, n));
+  draw();
+}
+
+function loadGame() {
+  const game = new Chess();
+  try {
+    game.loadPgn($('pgn').value.trim());
+  } catch {
+    $('error').textContent = "That PGN couldn't be read. Check that you copied the whole game.";
+    return;
+  }
+  const history = game.history({ verbose: true });
+  if (history.length === 0) {
+    $('error').textContent = 'No moves found. Paste a game first.';
+    return;
+  }
+  $('error').textContent = '';
+  moves = history;
+  startFen = history[0].before;
+  const header = game.header();
+  $('players').textContent = `${header.White || 'White'} vs ${header.Black || 'Black'}`;
+  $('moves').innerHTML = '';
+  moves.forEach((move, i) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    const number = move.before.split(' ')[5];
+    button.textContent = `${number}${move.color === 'w' ? '.' : '...'} ${move.san}`;
+    button.onclick = () => go(i + 1);
+    item.appendChild(button);
+    $('moves').appendChild(item);
+  });
+  go(0);
+}
+
+$('load').onclick = loadGame;
+$('start').onclick = () => go(0);
+$('prev').onclick = () => go(ply - 1);
+$('next').onclick = () => go(ply + 1);
+$('end').onclick = () => go(moves.length);
+$('flip').onclick = () => { flipped = !flipped; draw(); };
+document.addEventListener('keydown', (event) => {
+  if (event.target.tagName === 'TEXTAREA') return;
+  if (event.key === 'ArrowLeft') go(ply - 1);
+  if (event.key === 'ArrowRight') go(ply + 1);
+});
+
+draw();
+  </script>
+</body>
+</html>
