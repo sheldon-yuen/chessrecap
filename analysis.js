@@ -7,6 +7,7 @@ import {
   getMetaElement,
   getBaseFen,
   setInteractiveFen,
+  setMoveBadge,
   renderBoard,
   go,
 } from './index.html';
@@ -22,6 +23,14 @@ import {
 const ENGINE = 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
 const DEPTH = 12;
 
+const BADGE_META = {
+  Best: { symbol: '★', tier: 'best' },
+  Good: { symbol: '✓', tier: 'good' },
+  Inaccuracy: { symbol: '?!', tier: 'inaccuracy' },
+  Mistake: { symbol: '?', tier: 'mistake' },
+  Blunder: { symbol: '??', tier: 'blunder' },
+};
+
 let worker = null;
 let moves = [];
 let results = [];
@@ -35,11 +44,6 @@ let practiceNote = '';
 
 const style = document.createElement('style');
 style.textContent = `
-  .board-row { display: flex; gap: 8px; }
-  #board { width: min(84vw, 480px); }
-  #bar { width: 18px; background: #111; display: flex; flex-direction: column; justify-content: flex-end; border: 1px solid #666; }
-  #bar.flipped { justify-content: flex-start; }
-  #fill { height: 50%; background: #fff; transition: height .2s; }
   #info { text-align: center; min-height: 3.5em; white-space: pre-line; }
   #moves button[data-label]::after { content: attr(data-label); float: right; font-size: 0.8em; }
   #moves button[data-label="Best"]::after { color: #9be59b; }
@@ -50,13 +54,16 @@ style.textContent = `
 document.head.appendChild(style);
 
 const board = getBoardElement();
+const gridWrap = document.querySelector('.board-grid-wrap');
 const row = document.createElement('div');
 row.className = 'board-row';
-board.before(row);
+gridWrap.before(row);
+
 const bar = document.createElement('div');
 bar.id = 'bar';
-bar.innerHTML = '<div id="fill"></div>';
-row.append(bar, board);
+bar.innerHTML = '<div id="bar-midline"></div><div id="bar-score">0.0</div><div id="fill"></div>';
+row.append(bar, gridWrap);
+
 const info = document.createElement('p');
 info.id = 'info';
 document.querySelector('.controls').after(info);
@@ -103,6 +110,13 @@ function bestName(fen, uci) {
   return m ? m.san : uci;
 }
 
+function formatShortEval(now) {
+  if (now.mate === 0) return '#';
+  if (now.mate !== undefined) return `M${Math.abs(now.mate)}`;
+  const pawns = Math.abs(now.score / 100);
+  return pawns >= 10 ? pawns.toFixed(0) : pawns.toFixed(1);
+}
+
 function updateMeta() {
   const metaEl = getMetaElement();
   if (!metaEl || !moves.length) {
@@ -122,6 +136,7 @@ function render() {
   bar.classList.toggle('flipped', flipped);
   const now = results[ply];
   const fill = document.getElementById('fill');
+  const scoreTag = document.getElementById('bar-score');
   const graphCanvas = getGraphCanvas();
 
   if (graphCanvas) {
@@ -131,12 +146,15 @@ function render() {
 
   if (!now) {
     fill.style.height = '50%';
+    if (scoreTag) scoreTag.textContent = '0.0';
     drawBestMoveArrow(board, null, flipped);
+    setMoveBadge(null);
     info.textContent = moves.length ? `Analysing... ${results.length} of ${moves.length + 1} positions` : '';
     return;
   }
 
   fill.style.height = 100 / (1 + Math.exp(-now.score / 250)) + '%';
+  if (scoreTag) scoreTag.textContent = formatShortEval(now);
   drawBestMoveArrow(board, mode === 'review' ? now.best : null, flipped);
 
   let text;
@@ -148,9 +166,18 @@ function render() {
   if (previous && previous.best && mode === 'review') {
     const move = moves[ply - 1];
     const moveLabel = label(move, previous, now);
+    const meta = BADGE_META[moveLabel] || { symbol: '✓', tier: 'good' };
+    setMoveBadge({
+      symbol: meta.symbol,
+      tier: meta.tier,
+      label: moveLabel,
+      title: `${move.san}: ${moveLabel}`,
+    });
     text += `\n${move.san}: ${moveLabel}. Best was ${bestName(move.before, previous.best)}`;
     const coaching = explainMove(move, previous, now, moveLabel);
     if (coaching) text += `\n${coaching}`;
+  } else {
+    setMoveBadge(null);
   }
 
   if (practiceNote) {
