@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChessRecap</title>
+  <style>
+body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #1e1f22; color: #eee; }
+h1 { text-align: center; margin-top: 0; }
+main { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; }
+#board { position: relative; width: min(92vw, 480px); aspect-ratio: 1; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); container-type: inline-size; user-select: none; }
+.square { display: flex; align-items: center; justify-content: center; font-size: 9cqw; line-height: 1; cursor: pointer; }
+.light { background: #e8e2d0; }
+.dark { background: #5f8a8b; }
+.last { box-shadow: inset 0 0 0 100px rgba(255, 215, 0, 0.4); }
+.selected { box-shadow: inset 0 0 0 100px rgba(46, 204, 113, 0.45); }
+.target { box-shadow: inset 0 0 0 100px rgba(52, 152, 219, 0.45); }
+.w { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.b { color: #111; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+.practice-controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+button { padding: 8px 14px; border: 0; border-radius: 6px; background: #3b3d42; color: #eee; cursor: pointer; }
+button:hover { background: #4c4f56; }
+.side { width: min(92vw, 340px); }
+textarea { width: 100%; box-sizing: border-box; margin-bottom: 8px; border-radius: 6px; padding: 8px; background: #2b2d31; color: #eee; border: 1px solid #45484f; }
+#error { color: #ff8a80; min-height: 1.2em; }
+#meta { font-size: 0.92em; color: #cfd3da; margin: 6px 0 10px; }
+#eval-graph { width: 100%; height: 72px; border-radius: 6px; border: 1px solid #3b3d42; cursor: pointer; display: block; margin-top: 8px; }
+#moves { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 0; list-style: none; max-height: 240px; overflow-y: auto; }
+#moves button { width: 100%; text-align: left; }
+#moves button.current { background: #5f8a8b; }
+  </style>
+</head>
+<body>
+  <h1>ChessRecap</h1>
+  <main>
+    <section>
+      <div id="board"></div>
+      <div class="controls">
+        <button id="start" title="Start">⏮</button>
+        <button id="prev" title="Back">◀</button>
+        <button id="next" title="Forward">▶</button>
+        <button id="end" title="End">⏭</button>
+        <button id="flip">Flip board</button>
+      </div>
+      <div class="practice-controls">
+        <button id="retry">Retry mistake</button>
+        <button id="sandbox">Try your own moves</button>
+        <button id="prev-crit">Prev turning point</button>
+        <button id="next-crit">Next turning point</button>
+      </div>
+      <canvas id="eval-graph" width="480" height="72" title="Click anywhere on the graph to jump to that move"></canvas>
+    </section>
+    <section class="side">
+      <p id="players">Paste a game to begin.</p>
+      <p id="meta"></p>
+      <textarea id="pgn" rows="6" placeholder="Paste your PGN here"></textarea>
+      <button id="load">Load game</button>
+      <p id="error"></p>
+      <ol id="moves"></ol>
+    </section>
+  </main>
+  <script type="module">
+import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm';
+import { analyse, show, startRetry, startSandbox, jumpCritical, evaluateCustomMove, clearPractice } from './analysis.js';
+
+const $ = (id) => document.getElementById(id);
+// \uFE0E stops phones from showing pieces as emoji
+const PIECES = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+
+let moves = [];
+let startFen = new Chess().fen();
+let ply = 0;
+let flipped = false;
+let interactiveFen = null;
+let selectedSquare = null;
+
+export function getBoardElement() {
+  return $('board');
+}
+
+export function getGraphCanvas() {
+  return $('eval-graph');
+}
+
+export function getMetaElement() {
+  return $('meta');
+}
+
+export function setInteractiveFen(fen) {
+  interactiveFen = fen;
+  selectedSquare = null;
+  renderBoard();
+}
+
+export function getBaseFen() {
+  return ply === 0 ? startFen : moves[ply - 1].after;
+}
+
+export function renderBoard(customFen = null, highlights = {}) {
+  const fen = customFen || interactiveFen || getBaseFen();
+  const pos = new Chess(fen);
+  const grid = pos.board();
+  const last = !interactiveFen && ply > 0 ? [moves[ply - 1].from, moves[ply - 1].to] : [];
+  const boardEl = $('board');
+
+  const arrowSvg = boardEl.querySelector('svg.arrow-layer');
+  boardEl.innerHTML = '';
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const row = flipped ? 7 - r : r;
+      const col = flipped ? 7 - c : c;
+      const name = 'abcdefgh'[col] + (8 - row);
+      const square = document.createElement('div');
+      square.className = 'square ' + ((row + col) % 2 ? 'dark' : 'light');
+      if (last.includes(name)) square.classList.add('last');
+      if (selectedSquare === name) square.classList.add('selected');
+      if (highlights.targets?.includes(name)) square.classList.add('target');
+
+      const piece = grid[row][col];
+      if (piece) {
+        const span = document.createElement('span');
+        span.className = piece.color;
+        span.textContent = PIECES[piece.type] + '\uFE0E';
+        square.appendChild(span);
+      }
+
+      square.onclick = () => onSquareClick(name);
+      boardEl.appendChild(square);
+    }
+  }
+
+  if (arrowSvg) boardEl.appendChild(arrowSvg);
+
+  document.querySelectorAll('#moves button').forEach((button, i) => {
+    button.classList.toggle('current', !interactiveFen && i === ply - 1);
+    if (!interactiveFen && i === ply - 1) button.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function onSquareClick(sq) {
+  if (!interactiveFen) return;
+  const game = new Chess(interactiveFen);
+
+  if (!selectedSquare) {
+    const piece = game.get(sq);
+    if (piece && piece.color === game.turn()) {
+      selectedSquare = sq;
+      const targets = game.moves({ square: sq, verbose: true }).map((m) => m.to);
+      renderBoard(interactiveFen, { targets });
+    }
+    return;
+  }
+
+  if (selectedSquare === sq) {
+    selectedSquare = null;
+    renderBoard(interactiveFen);
+    return;
+  }
+
+  const legal = game.moves({ square: selectedSquare, verbose: true }).find((m) => m.to === sq);
+  if (legal) {
+    const moved = game.move({ from: selectedSquare, to: sq, promotion: legal.promotion || 'q' });
+    const nextFen = game.fen();
+    selectedSquare = null;
+    evaluateCustomMove(moved, nextFen);
+  } else {
+    const piece = game.get(sq);
+    selectedSquare = piece && piece.color === game.turn() ? sq : null;
+    const targets = selectedSquare
+      ? game.moves({ square: selectedSquare, verbose: true }).map((m) => m.to)
+      : [];
+    renderBoard(interactiveFen, { targets });
+  }
+}
+
+export function go(n) {
+  interactiveFen = null;
+  selectedSquare = null;
+  clearPractice();
+  ply = Math.max(0, Math.min(moves.length, n));
+  renderBoard();
+  show(ply, flipped);
+}
+
+function loadGame() {
+  const game = new Chess();
+  try {
+    game.loadPgn($('pgn').value.trim());
+  } catch {
+    $('error').textContent = "That PGN couldn't be read. Check that you copied the whole game.";
+    return;
+  }
+  const history = game.history({ verbose: true });
+  if (history.length === 0) {
+    $('error').textContent = 'No moves found. Paste a game first.';
+    return;
+  }
+  $('error').textContent = '';
+  interactiveFen = null;
+  selectedSquare = null;
+  moves = history;
+  startFen = history[0].before;
+  const header = game.header();
+  $('players').textContent = `${header.White || 'White'} vs ${header.Black || 'Black'}`;
+  $('moves').innerHTML = '';
+  moves.forEach((move, i) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    const number = move.before.split(' ')[5];
+    button.textContent = `${number}${move.color === 'w' ? '.' : '...'} ${move.san}`;
+    button.onclick = () => go(i + 1);
+    item.appendChild(button);
+    $('moves').appendChild(item);
+  });
+  go(0);
+  analyse(moves);
+}
+
+$('load').onclick = loadGame;
+$('start').onclick = () => go(0);
+$('prev').onclick = () => go(ply - 1);
+$('next').onclick = () => go(ply + 1);
+$('end').onclick = () => go(moves.length);
+$('flip').onclick = () => {
+  flipped = !flipped;
+  renderBoard();
+  show(ply, flipped);
+};
+$('retry').onclick = () => startRetry();
+$('sandbox').onclick = () => startSandbox();
+$('prev-crit').onclick = () => jumpCritical(-1);
+$('next-crit').onclick = () => jumpCritical(1);
+
+document.addEventListener('keydown', (event) => {
+  if (event.target.tagName === 'TEXTAREA') return;
+  if (event.key === 'ArrowLeft') go(ply - 1);
+  if (event.key === 'ArrowRight') go(ply + 1);
+});
+
+renderBoard();
+  </script>
+</body>
+</html>
